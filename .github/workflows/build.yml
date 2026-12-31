@@ -38,9 +38,12 @@ jobs:
               }
           }
           EOF
-          unzip -o GILA.zip -d src/main/assets
+          ZIP="$(find . -iname '*.zip' | head -n1)"
+          if [ -z "$ZIP" ]; then echo "::error::Nenhum zip no repositorio"; ls -la; exit 1; fi
+          unzip -o "$ZIP" -d src/main/assets
+          if [ ! -f src/main/assets/index.html ]; then echo "::error::Sem index.html na raiz do zip"; unzip -l "$ZIP"; exit 1; fi
           mkdir -p src/main/res/drawable-nodpi
-          cp icon.png src/main/res/drawable-nodpi/icon.png
+          ICON="$(find . -iname 'icon*.png' -not -path './src/*' | head -n1)"
           cat > src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -64,6 +67,7 @@ jobs:
               </application>
           </manifest>
           EOF
+          if [ -n "$ICON" ]; then cp "$ICON" src/main/res/drawable-nodpi/icon.png; else sed -i 's| android:icon="@drawable/icon"||' src/main/AndroidManifest.xml; fi
           cat > src/main/java/com/jogo/gila/MainActivity.java <<'EOF'
           package com.jogo.gila;
 
