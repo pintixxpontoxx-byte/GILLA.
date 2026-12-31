@@ -1,8 +1,5 @@
-name: Build APK
+name: Gerar APK
 on: [push, workflow_dispatch]
-concurrency:
-  group: apk
-  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -14,134 +11,10 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
-      - name: Preparar o app
-        run: |
-          mkdir -p src/main/java/com/jogo/gila src/main/assets
-          cat > settings.gradle <<'EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = "GILA"
-          EOF
-          cat > build.gradle <<'EOF'
-          plugins { id "com.android.application" version "8.5.2" }
-
-          android {
-              namespace "com.jogo.gila"
-              compileSdk 34
-              defaultConfig {
-                  applicationId "com.jogo.gila"
-                  minSdk 26
-                  targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
-              }
-          }
-          EOF
-          rm -rf /tmp/jogo; mkdir -p /tmp/jogo
-          find . -iname '*.zip' -not -path './.git/*' | while read -r z; do unzip -o -q "$z" -d "/tmp/jogo/$(basename "$z")_d" || true; done
-          find . -maxdepth 2 -iname '*.html' -not -path './.git/*' -exec cp {} /tmp/jogo/ \;
-          HTML="$(find /tmp/jogo -type f -iname 'index.html' -not -path '*__MACOSX*' | head -n1)"
-          if [ -z "$HTML" ]; then HTML="$(find /tmp/jogo -type f \( -iname '*.htm*' \) -not -path '*__MACOSX*' -printf '%s\t%p\n' | sort -rn | head -n1 | cut -f2-)"; fi
-          if [ -z "$HTML" ]; then echo "::error::Nenhum HTML. Achei: $(find /tmp/jogo -type f -printf '%f, ' | head -c 300)"; exit 1; fi
-          cp -r "$(dirname "$HTML")"/. src/main/assets/
-          cp "$HTML" src/main/assets/index.html
-          ICON="$(find . -iname 'icon*.png' -not -path './src/*' | head -n1)"
-          cat > src/main/AndroidManifest.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-              <uses-permission android:name="android.permission.CAMERA" />
-              <uses-permission android:name="android.permission.VIBRATE" />
-              <uses-feature android:name="android.hardware.camera" android:required="false" />
-              <uses-feature android:name="android.hardware.microphone" android:required="false" />
-              <application android:label="GILA" android:icon="@drawable/icon" android:hardwareAccelerated="true" android:largeHeap="true">
-                  <activity android:name=".MainActivity" android:exported="true"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-          if [ -n "$ICON" ]; then cp "$ICON" src/main/res/drawable-nodpi/icon.png; else sed -i 's| android:icon="@drawable/icon"||' src/main/AndroidManifest.xml; fi
-          cat > src/main/java/com/jogo/gila/MainActivity.java <<'EOF'
-          package com.jogo.gila;
-
-          import android.Manifest;
-          import android.app.Activity;
-          import android.content.pm.PackageManager;
-          import android.os.Bundle;
-          import android.view.View;
-          import android.view.WindowManager;
-          import android.webkit.*;
-
-          public class MainActivity extends Activity {
-              private WebView web;
-
-              @Override
-              protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                  web = new WebView(this);
-                  setContentView(web);
-                  WebSettings s = web.getSettings();
-                  s.setJavaScriptEnabled(true);
-                  s.setDomStorageEnabled(true);
-                  s.setMediaPlaybackRequiresUserGesture(false);
-                  web.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                          if ("/index.html".equals(r.getUrl().getPath()) && "appassets.androidplatform.net".equals(r.getUrl().getHost())) {
-                              try {
-                                  return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
-                              } catch (java.io.IOException e) {
-                                  return null;
-                              }
-                          }
-                          return null;
-                      }
-                  });
-                  web.setWebChromeClient(new WebChromeClient() {
-                      @Override
-                      public void onPermissionRequest(PermissionRequest r) {
-                          r.grant(r.getResources());
-                      }
-                  });
-                  requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
-                  web.loadUrl("https://appassets.androidplatform.net/index.html");
-              }
-
-              @Override
-              public void onWindowFocusChanged(boolean f) {
-                  super.onWindowFocusChanged(f);
-                  if (f) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                          | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
-              }
-
-              @Override
-              public void onBackPressed() {
-                  web.evaluateJavascript("window.voltarAndroid?window.voltarAndroid():false", v -> {
-                      if (!"true".equals(v)) finish();
-                  });
-              }
-
-              @Override
-              protected void onPause() { super.onPause(); web.onPause(); }
-
-              @Override
-              protected void onResume() { super.onResume(); web.onResume(); }
-          }
-          EOF
-      - run: gradle assembleDebug --build-cache
+          gradle-version: '8.7'
+      - run: unzip -o GillaAndroid.zip
+      - run: gradle -p GillaAndroid assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: GILA-apk
-          compression-level: 0
-          path: build/outputs/apk/debug/*.apk
+          name: Gilla-APK
+          path: GillaAndroid/app/build/outputs/apk/debug/app-debug.apk
