@@ -38,11 +38,14 @@ jobs:
               }
           }
           EOF
-          ZIP="$(find . -iname '*.zip' | head -n1)"
-          if [ -z "$ZIP" ]; then echo "::error::Nenhum zip no repositorio"; ls -la; exit 1; fi
-          unzip -o "$ZIP" -d src/main/assets
-          if [ ! -f src/main/assets/index.html ]; then echo "::error::Sem index.html na raiz do zip"; unzip -l "$ZIP"; exit 1; fi
-          mkdir -p src/main/res/drawable-nodpi
+          rm -rf /tmp/jogo; mkdir -p /tmp/jogo
+          find . -iname '*.zip' -not -path './.git/*' | while read -r z; do unzip -o -q "$z" -d "/tmp/jogo/$(basename "$z")_d" || true; done
+          find . -maxdepth 2 -iname '*.html' -not -path './.git/*' -exec cp {} /tmp/jogo/ \;
+          HTML="$(find /tmp/jogo -type f -iname 'index.html' -not -path '*__MACOSX*' | head -n1)"
+          if [ -z "$HTML" ]; then HTML="$(find /tmp/jogo -type f \( -iname '*.htm*' \) -not -path '*__MACOSX*' -printf '%s\t%p\n' | sort -rn | head -n1 | cut -f2-)"; fi
+          if [ -z "$HTML" ]; then echo "::error::Nenhum HTML. Achei: $(find /tmp/jogo -type f -printf '%f, ' | head -c 300)"; exit 1; fi
+          cp -r "$(dirname "$HTML")"/. src/main/assets/
+          cp "$HTML" src/main/assets/index.html
           ICON="$(find . -iname 'icon*.png' -not -path './src/*' | head -n1)"
           cat > src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
